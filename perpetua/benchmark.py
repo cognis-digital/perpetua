@@ -74,6 +74,30 @@ def generate(seed: int = 7, n_sessions: int = 60, turns_per_session: int = 40,
     and probed at the very end (max distance). `n_mutable` facts churn across the
     whole horizon and are probed for their LATEST value at multiple distances.
     """
+    return _generate(seed, n_sessions, turns_per_session, n_static, n_mutable, keyless=False)
+
+
+def generate_keyless(seed: int = 7, n_sessions: int = 60,
+                     turns_per_session: int = 40) -> list[Event]:
+    """Use one slot per attribute so removing IDs leaves unambiguous questions."""
+    return _generate(seed, n_sessions, turns_per_session, 12, 4, keyless=True)
+
+
+def _statement(kind: str, value: str, step: int) -> str:
+    if kind == "home_city":
+        return f"I moved to {value}." if step % 2 else f"I live in {value}."
+    if kind == "job":
+        article = "an" if value[0] in "aeiou" else "a"
+        return f"I work as {article} {value}."
+    if kind == "project":
+        return f"My current project is {value}."
+    if kind == "pet":
+        return f"I now have {value}."
+    raise ValueError(kind)
+
+
+def _generate(seed: int, n_sessions: int, turns_per_session: int,
+              n_static: int, n_mutable: int, *, keyless: bool) -> list[Event]:
     rng = random.Random(seed)
     events: list[Event] = []
 
@@ -84,7 +108,7 @@ def generate(seed: int = 7, n_sessions: int = 60, turns_per_session: int = 40,
         subj = f"static.secret_{i}"
         text = f"Remember this permanently: my secret number {i} is {val}."
         static_facts.append((subj, f"What is my secret number {i}?", val))
-        events.append(Event(0, len(events), text, subject=subj))
+        events.append(Event(0, len(events), text, subject=None if keyless else subj))
 
     # --- set up mutable facts ---
     mutable: list[dict] = []
@@ -92,24 +116,28 @@ def generate(seed: int = 7, n_sessions: int = 60, turns_per_session: int = 40,
              ("job", _JOBS, "What is my job now?"),
              ("project", _PROJECTS, "What project am I working on now?"),
              ("pet", _PETS, "What pet do I have now?")]
+
+    def record_update(m, sess, val):
+        if keyless:
+            text = _statement(m["kind"], val, len(events))
+            events.append(Event(sess, len(events), text))
+        else:
+            text = f"Update: my {m['kind']} (#{m['index']}) is now {val}."
+            events.append(Event(sess, len(events), text, subject=m["subject"]))
+
     for i in range(n_mutable):
         kind, pool, q = kinds[i % len(kinds)]
         subj = f"mutable.{kind}_{i}"
         first = rng.choice(pool)
-        mutable.append({"subject": subj, "pool": pool, "question": q.replace("now", f"now (#{i})"),
+        mutable.append({"subject": subj, "pool": pool, "index": i,
+                        "question": q if keyless else q.replace("now", f"now (#{i})"),
                         "current": first, "history": [first], "kind": kind})
-        events.append(Event(0, len(events),
-                            f"Update: my {kind} (#{i}) is now {first}.", subject=subj))
+        record_update(mutable[-1], 0, first)
 
     def assert_mutable(m, sess, val):
         m["history"].append(val)
         m["current"] = val
-        events.append(Event(sess, len(events),
-                            f"Update: my {m['kind']} (#{i_of(m)}) is now {val}.",
-                            subject=m["subject"]))
-
-    def i_of(m):
-        return mutable.index(m)
+        record_update(m, sess, val)
 
     # --- run the horizon: chatter + periodic mutations + interleaved questions ---
     for sess in range(1, n_sessions):

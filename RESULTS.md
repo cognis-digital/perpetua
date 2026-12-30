@@ -95,6 +95,29 @@ and climbing.
    is correct iff the gold fact is in the assembled context. That is the
    variable the memory system controls. Use the Ollama answerer for end-to-end.
 
+## Inferring keys from dialogue
+
+`python -m perpetua.keyless` uses seed 7, 40 turns per session, k=6 and the
+default hashed encoder. It gives each of four attributes one slot so that
+a question like "Where do I live now?" needs no slot number. Both keyless
+runs strip every subject. The control restores only the mutable subjects
+on the same text. All columns show latest-fact accuracy with MockLLM.
+
+| Sessions | No keys | Inferred keys | Supplied mutable keys |
+|---:|---:|---:|---:|
+| 15 | 0.1509 | 0.6981 | 0.6981 |
+| 30 | 0.1698 | 0.7358 | 0.7358 |
+| 60 | 0.2356 | 0.7260 | 0.7260 |
+| 120 | 0.2134 | 0.7698 | 0.7698 |
+
+At 120 sessions, extraction raised hits from 89 to 321 out of 417.
+The inferred and supplied keys gave the same score on these templates.
+Both still missed all 92 job questions. "I work as a teacher" and
+"What is my job now?" have little lexical overlap, and keeping the current
+fact in memory does not guarantee it ranks in the top six. These figures
+do not estimate key extraction accuracy on free-form conversation.
+The original eight-slot benchmark uses different wording and probes.
+
 ## Caveats (so results aren't over-read)
 
 - The hashed bag-of-words encoder (inherited from aleph) is deliberately weak;
@@ -105,6 +128,6 @@ and climbing.
 - `LIFELONG-MEM` is a synthetic benchmark with clean subject keys. Real dialogue
   requires extracting the subject key from free text; perpetua accepts an
   explicit `subject=` and also handles non-keyed facts by content address, but
-  automatic key extraction is future work (see issues).
+  general key extraction beyond the opt-in rules remains open.
 - Retrieval wall-clock (`retrieval_seconds`) is machine-dependent and reported
   for completeness only; the token/accuracy columns are the reproducible claims.

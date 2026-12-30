@@ -19,7 +19,7 @@ the model. That is exactly the variable we want to isolate.
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Callable, Optional
 
 from .cost import Meter, MockLLM, count_tokens
 from .embedding import cosine, embed
@@ -103,12 +103,17 @@ class TopKRAGAgent(BaseAgent):
 class PerpetuaAgent(BaseAgent):
     name = "perpetua"
 
-    def __init__(self, k: int = 6, answerer=None, **store_kw) -> None:
+    def __init__(self, k: int = 6, answerer=None, *,
+                 subject_extractor: Optional[Callable[[str], Optional[str]]] = None,
+                 **store_kw) -> None:
         super().__init__(answerer)
         self.k = k
+        self.subject_extractor = subject_extractor
         self.store = PerpetuaStore(**store_kw)
 
     def observe(self, text, *, subject=None, session=0, step=0, importance=1.0):
+        if subject is None and self.subject_extractor is not None:
+            subject = self.subject_extractor(text)
         self.store.observe(text, subject=subject, session=session,
                            step=step, importance=importance)
 

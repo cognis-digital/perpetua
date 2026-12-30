@@ -88,6 +88,28 @@ agent.ask("Where do I live now?", "Denver")          # False (stale, superseded)
 agent.ask("What is my safe combo?", "04-19-88")      # True  (survived the horizon)
 ```
 
+### Inferring a subject from a single update
+
+```python
+from perpetua import PerpetuaAgent
+from perpetua.subjects import extract_subject
+
+agent = PerpetuaAgent(subject_extractor=extract_subject)
+agent.observe("I live in Denver.", step=1)
+agent.observe("I moved to Seattle.", step=2)
+agent.store.consolidate()
+assert agent.store.current_fact("user.city") == "I moved to Seattle."
+```
+
+This is opt-in. An explicit `subject=` takes precedence. You can supply any
+function taking the text and returning a stable key or `None`. The example
+rules cover a few English statements about one speaker's city, job, project
+and pet. Unrecognized wording stays unkeyed. In a multi-user application,
+scope keys by speaker before using them to supersede earlier information.
+
+Run `python -m perpetua.keyless` to compare the same dialogue with extraction
+off, on, and with the generator's mutable keys restored as a control.
+
 ## The benchmark: LIFELONG-MEM
 
 Generated deterministically from a seed (`perpetua/benchmark.py`), so anyone
