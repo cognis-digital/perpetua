@@ -40,7 +40,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
 
-from .embedding import content_address, cosine, embed
+from .embedding import Encoder, HashedEncoder, content_address
 
 # Salience cues: explicit instructions to retain raise a fact's importance, the
 # way a person weights "never forget my allergy" over idle chatter. Deliberately
@@ -99,13 +99,16 @@ class PerpetuaStore:
         reinforce: float = 0.5,
         keyed_floor: float = 2.0,
         dim: int = 128,
+        *,
+        encoder: Optional[Encoder] = None,
     ) -> None:
         self.episodic_capacity = episodic_capacity
         self.semantic_budget = semantic_budget
         self.decay = decay
         self.reinforce = reinforce
         self.keyed_floor = keyed_floor
-        self.dim = dim
+        self.encoder = encoder if encoder is not None else HashedEncoder(dim)
+        self.dim = self.encoder.dim
 
         self.episodic: list[MemoryItem] = []
         self.semantic: dict[str, MemoryItem] = {}        # addr -> item
@@ -136,7 +139,7 @@ class PerpetuaStore:
             session=session,
             step=step,
             importance=imp,
-            vec=embed(text, self.dim),
+            vec=self.encoder.embed(text),
             addr=content_address((text, session, step)),
         )
         self.episodic.append(item)
@@ -232,7 +235,7 @@ class PerpetuaStore:
         pile that vanilla RAG returns.
         """
         t0 = time.perf_counter()
-        q = embed(cue, self.dim)
+        q = self.encoder.embed(cue)
 
         # candidates = current semantic facts + everything still episodic
         candidates: Iterable[MemoryItem] = [
@@ -244,7 +247,7 @@ class PerpetuaStore:
         for it in candidates:
             scans += 1
             # relevance boosted slightly by importance (reinforced facts win ties)
-            score = cosine(q, it.vec) + 0.01 * it.importance
+            score = self.encoder.cosine(q, it.vec) + 0.01 * it.importance
             scored.append((score, it))
         scored.sort(key=lambda x: x[0], reverse=True)
         top = [it for _, it in scored[:k]]

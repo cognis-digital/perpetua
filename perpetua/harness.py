@@ -16,6 +16,7 @@ from typing import Optional
 from .agents import AGENTS
 from .benchmark import Event, generate, summarize
 from .cost import MockLLM, count_tokens
+from .embedding import Encoder
 
 
 def run_agent(agent_name: str, events: list[Event], answerer: Optional[MockLLM] = None,
@@ -65,22 +66,25 @@ def run_agent(agent_name: str, events: list[Event], answerer: Optional[MockLLM] 
 
 
 def run_all(seed: int = 7, n_sessions: int = 60, turns_per_session: int = 40,
-            answerer: Optional[MockLLM] = None) -> dict:
+            answerer: Optional[MockLLM] = None, *, encoder: Optional[Encoder] = None) -> dict:
     events = generate(seed=seed, n_sessions=n_sessions,
                       turns_per_session=turns_per_session)
     meta = summarize(events)
-    results = [run_agent(name, events, answerer=answerer or MockLLM())
-               for name in AGENTS]
+    results = []
+    for name in AGENTS:
+        kwargs = {"encoder": encoder} if name in ("topk_rag", "perpetua") else {}
+        results.append(run_agent(name, events, answerer=answerer, **kwargs))
     return {"stream": meta, "seed": seed, "n_sessions": n_sessions,
             "turns_per_session": turns_per_session, "results": results}
 
 
 def horizon_sweep(seed: int = 7, sessions_list=(15, 30, 60, 120),
-                  turns_per_session: int = 40) -> list[dict]:
+                  turns_per_session: int = 40, *, encoder: Optional[Encoder] = None) -> list[dict]:
     """Run the full comparison at several horizon lengths to expose scaling."""
     rows = []
     for ns in sessions_list:
-        run = run_all(seed=seed, n_sessions=ns, turns_per_session=turns_per_session)
+        run = run_all(seed=seed, n_sessions=ns, turns_per_session=turns_per_session,
+                      encoder=encoder)
         for r in run["results"]:
             rows.append({
                 "n_sessions": ns,

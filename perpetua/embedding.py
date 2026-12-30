@@ -19,7 +19,7 @@ import hashlib
 import json
 import math
 import re
-from typing import Any
+from typing import Any, Protocol
 
 _TOKEN = re.compile(r"[a-z0-9]+")
 
@@ -51,3 +51,25 @@ def embed(text: str, dim: int = 128) -> list[float]:
 
 def cosine(a: list[float], b: list[float]) -> float:
     return sum(x * y for x, y in zip(a, b))
+
+
+class Encoder(Protocol):
+    """One fixed vector space for both observations and queries."""
+
+    dim: int
+
+    def embed(self, text: str) -> list[float]: ...
+
+    def cosine(self, a: list[float], b: list[float]) -> float: ...
+
+
+class HashedEncoder:
+    """The original dependency-free encoder, with its dimension bound once."""
+
+    def __init__(self, dim: int = 128):
+        self.dim = dim
+
+    def embed(self, text: str) -> list[float]:
+        return embed(text, self.dim)
+
+    cosine = staticmethod(cosine)

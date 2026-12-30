@@ -22,7 +22,7 @@ from __future__ import annotations
 from typing import Optional
 
 from .cost import Meter, MockLLM, count_tokens
-from .embedding import cosine, embed
+from .embedding import Encoder, HashedEncoder
 from .store import PerpetuaStore
 
 
@@ -81,20 +81,22 @@ class TopKRAGAgent(BaseAgent):
     fetch any turn ever seen — but it has no concept of 'the current value'."""
     name = "topk_rag"
 
-    def __init__(self, k: int = 6, dim: int = 128, answerer=None) -> None:
+    def __init__(self, k: int = 6, dim: int = 128, answerer=None, *,
+                 encoder: Optional[Encoder] = None) -> None:
         super().__init__(answerer)
         self.k = k
-        self.dim = dim
+        self.encoder = encoder if encoder is not None else HashedEncoder(dim)
+        self.dim = self.encoder.dim
         self.items: list[tuple[str, list[float]]] = []  # (text, vec) — grows unbounded
 
     def observe(self, text, *, subject=None, session=0, step=0, importance=1.0):
-        self.items.append((text, embed(text, self.dim)))
+        self.items.append((text, self.encoder.embed(text)))
 
     def build_context(self, question):
         import time
         t0 = time.perf_counter()
-        q = embed(question, self.dim)
-        scored = sorted(self.items, key=lambda it: cosine(q, it[1]), reverse=True)
+        q = self.encoder.embed(question)
+        scored = sorted(self.items, key=lambda it: self.encoder.cosine(q, it[1]), reverse=True)
         self.meter.retrieval_scans += len(self.items)
         self.meter.retrieval_seconds += time.perf_counter() - t0
         return " \n".join(t for t, _ in scored[: self.k])

@@ -97,14 +97,55 @@ and climbing.
 
 ## Caveats (so results aren't over-read)
 
-- The hashed bag-of-words encoder (inherited from aleph) is deliberately weak;
-  real embeddings would raise everyone's retrieval recall. The *cost* and
-  *bounded-growth* and *supersession* results are encoder-independent — they come
-  from the hierarchy, not the encoder — so they carry over. Retrieval recall
-  numbers would shift with a stronger encoder.
+- Encoder choice affects recall. See the controlled CPU comparison below.
 - `LIFELONG-MEM` is a synthetic benchmark with clean subject keys. Real dialogue
   requires extracting the subject key from free text; perpetua accepts an
   explicit `subject=` and also handles non-keyed facts by content address, but
   automatic key extraction is future work (see issues).
 - Retrieval wall-clock (`retrieval_seconds`) is machine-dependent and reported
   for completeness only; the token/accuracy columns are the reproducible claims.
+
+## Comparing encoders
+
+To repeat the two sweeps, install the optional backend with
+`python -m pip install -e ".[minilm]"`. Download `tokenizer.json` and
+`onnx/model_quint8_avx2.onnx` from the [pinned MiniLM checkpoint](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41).
+With those files under `$MODEL_DIR` (preserving the `onnx/` directory), run:
+
+```bash
+python -m perpetua.report --seed 7 --sessions 15 30 60 120 --turns 40 --outdir runs/hashed
+python -m perpetua.report --seed 7 --sessions 15 30 60 120 --turns 40 --outdir runs/minilm \
+  --minilm "$MODEL_DIR/onnx/model_quint8_avx2.onnx" "$MODEL_DIR/tokenizer.json"
+```
+
+Measured on CPU with Python 3.12, ONNX Runtime 1.32.0, tokenizers 0.21.4
+and NumPy 2.6.0. The quantized encoder uses mean pooling and L2 normalization.
+Both retrieval agents use k=6 and the same encoder. Full context and sliding
+window do no encoding and gave the same results in both sweeps.
+
+| Sessions | Agent | Encoder | Overall | Latest | Work tokens | Peak context |
+|---:|---|---|---:|---:|---:|---:|
+| 15 | topk_rag | Hash | 0.6250 | 0.5385 | 3,652 | 60 |
+| 15 | topk_rag | MiniLM | 0.7656 | 0.7115 | 3,506 | 60 |
+| 15 | perpetua | Hash | 0.9844 | 0.9808 | 3,594 | 54 |
+| 15 | perpetua | MiniLM | 1.0000 | 1.0000 | 3,500 | 56 |
+| 30 | topk_rag | Hash | 0.4741 | 0.4135 | 6,731 | 60 |
+| 30 | topk_rag | MiniLM | 0.6293 | 0.5865 | 6,267 | 60 |
+| 30 | perpetua | Hash | 0.9741 | 0.9712 | 6,478 | 54 |
+| 30 | perpetua | MiniLM | 1.0000 | 1.0000 | 6,239 | 56 |
+| 60 | topk_rag | Hash | 0.3779 | 0.3415 | 12,508 | 60 |
+| 60 | topk_rag | MiniLM | 0.4470 | 0.4146 | 11,571 | 60 |
+| 60 | perpetua | Hash | 0.9862 | 0.9854 | 12,079 | 54 |
+| 60 | perpetua | MiniLM | 1.0000 | 1.0000 | 11,495 | 56 |
+| 120 | topk_rag | Hash | 0.2790 | 0.2579 | 24,215 | 60 |
+| 120 | topk_rag | MiniLM | 0.3144 | 0.2944 | 22,379 | 60 |
+| 120 | perpetua | Hash | 0.9929 | 0.9927 | 23,492 | 54 |
+| 120 | perpetua | MiniLM | 1.0000 | 1.0000 | 22,286 | 56 |
+
+At 120 sessions the latest-fact gap narrowed from 73.48 to 70.56 percentage
+points. MiniLM improved both agents on this seed. The larger change in
+top-k recall still left many current values outside the retrieved context.
+Work tokens fell by 7.6% for top-k and 5.1% for perpetua. These counts exclude
+embedding compute. A hit only requires the gold text to appear somewhere in
+the context, so even a perfect score does not prove a model chose the right
+version of a fact. This run uses clean subject keys and one synthetic stream.

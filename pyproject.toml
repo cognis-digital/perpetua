@@ -23,6 +23,7 @@ dependencies = []   # pure stdlib by design — the core runs anywhere
 [project.optional-dependencies]
 dev = ["pytest"]
 plots = ["matplotlib"]
+minilm = ["numpy", "onnxruntime", "tokenizers>=0.15,<1"]
 
 [project.scripts]
 perpetua-bench = "perpetua.report:main"

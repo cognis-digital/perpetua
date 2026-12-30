@@ -110,17 +110,24 @@ def main(argv=None) -> int:
     ap.add_argument("--turns", type=int, default=40)
     ap.add_argument("--outdir", default="benchmarks")
     ap.add_argument("--plots", action="store_true", help="render PNG plots (needs matplotlib)")
+    ap.add_argument("--minilm", nargs=2, metavar=("MODEL_ONNX", "TOKENIZER_JSON"),
+                    help="Use local all-MiniLM-L6-v2 files for both retrieval agents")
     args = ap.parse_args(argv)
+
+    encoder = None
+    if args.minilm:
+        from .minilm import MiniLMEncoder
+        encoder = MiniLMEncoder(*args.minilm)
 
     os.makedirs(args.outdir, exist_ok=True)
     rows = horizon_sweep(seed=args.seed, sessions_list=tuple(args.sessions),
-                         turns_per_session=args.turns)
+                         turns_per_session=args.turns, encoder=encoder)
     csv_path = os.path.join(args.outdir, "results.csv")
     write_csv(rows, csv_path)
     print(f"wrote {csv_path} ({len(rows)} rows)")
 
     headline = run_all(seed=args.seed, n_sessions=max(args.sessions),
-                       turns_per_session=args.turns)
+                       turns_per_session=args.turns, encoder=encoder)
     print("\n" + markdown_table(headline))
 
     if args.plots:
